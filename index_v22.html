@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Anime.js | V22 Polished Interface</title>
+    <style>
+        :root {
+            --bg: #050505;
+            --primary: #00f3ff;
+            --danger: #ff0055;
+            --white: #ffffff;
+            --glass: rgba(10, 10, 10, 0.9);
+        }
+        
+        body {
+            margin: 0;
+            background-color: var(--bg);
+            color: #fff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+            cursor: default;
+        }
+
+        /* --- LAYERS --- */
+        #stars-canvas {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -2;
+            filter: blur(0px); transition: filter 0.5s;
+        }
+
+        .flash-overlay {
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+            background: #fff; z-index: 2000; pointer-events: none; opacity: 0; mix-blend-mode: overlay;
+        }
+
+        .hud {
+            position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); z-index: 100;
+            text-align: center; pointer-events: none; letter-spacing: 2px; font-size: 12px;
+            opacity: 0.8; text-shadow: 0 0 10px rgba(0,0,0,0.5); transition: opacity 0.5s;
+        }
+
+        /* SETTINGS ICON - UPDATED */
+        .settings-trigger {
+            position: fixed; top: 30px; right: 30px; z-index: 4000;
+            width: 40px; height: 40px; cursor: pointer;
+            
+            /* 1. Opacity Logic */
+            opacity: 0.5; 
+            transition: opacity 0.3s ease, transform 0.3s ease;
+        }
+        
+        /* Hover Effect */
+        .settings-trigger:hover {
+            opacity: 1;
+        }
+
+        .settings-trigger svg {
+            width: 100%; height: 100%; fill: rgba(255,255,255,0.9);
+            animation: slowSpin 10s linear infinite;
+        }
+        .settings-trigger:hover svg {
+            fill: var(--primary);
+            animation: slowSpin 2s linear infinite;
+        }
+        @keyframes slowSpin { to { transform: rotate(360deg); } }
+
+        /* SETTINGS MODAL */
+        #settings-panel {
+            position: fixed; top: 0; right: -400px;
+            width: 350px; height: 100vh;
+            background: var(--glass);
+            backdrop-filter: blur(15px);
+            border-left: 1px solid rgba(255,255,255,0.1);
+            z-index: 4001;
+            transition: right 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+            padding: 20px; box-sizing: border-box;
+            display: flex; flex-direction: column; gap: 20px;
+            overflow-y: auto;
+        }
+        #settings-panel.active { right: 0; }
+
+        .panel-header { font-size: 14px; text-transform: uppercase; letter-spacing: 2px; border-bottom: 1px solid #333; padding-bottom: 10px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+        .panel-close { font-size: 24px; cursor: pointer; color: #aaa; transition: 0.2s; line-height: 1; }
+        .panel-close:hover { color: var(--primary); transform: rotate(90deg); }
+
+        .input-group { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+        .input-group input { background: rgba(0,0,0,0.5); border: 1px solid #333; padding: 10px; color: #fff; border-radius: 5px; font-family: inherit; }
+        .input-group button { background: var(--primary); color: #000; border: none; padding: 10px; border-radius: 5px; cursor: pointer; font-weight: bold; text-transform: uppercase; font-size: 10px; transition: 0.2s; }
+        .input-group button:hover { background: #fff; }
+
+        .gallery-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px; }
+        .gallery-item { position: relative; aspect-ratio: 2/3; border-radius: 5px; overflow: hidden; cursor: pointer; border: 1px solid #333; }
+        .gallery-item img { width: 100%; height: 100%; object-fit: cover; }
+        .gallery-item:hover { border-color: var(--danger); }
+        .delete-overlay { position: absolute; top:0; left:0; width:100%; height:100%; background: rgba(255,0,85,0.8); color: white; display: flex; align-items: center; justify-content: center; opacity: 0; transition: 0.2s; font-size: 20px; }
+        .gallery-item:hover .delete-overlay { opacity: 1; }
+
+        /* 3D ENGINE */
+        #viewport {
+            width: 100vw; height: 100vh; perspective: 1000px; overflow: hidden;
+            display: flex; align-items: center; justify-content: center;
+            filter: blur(0px) brightness(1); transition: filter 0.5s;
+        }
+        #world { transform-style: preserve-3d; width: 0; height: 0; position: relative; }
+        .card {
+            position: absolute; width: 300px; height: 420px; left: -150px; top: -210px;
+            transform-style: preserve-3d; border-radius: 40px; overflow: hidden;
+            background: #111; cursor: pointer; box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+            border: 1px solid rgba(255,255,255,0.15); will-change: transform, opacity;
+        }
+        .card img { 
+            width: 100%; height: 100%; 
+            object-fit: cover; 
+            object-position: center center;
+            opacity: 0.85; transition: transform 0.4s ease, opacity 0.4s ease; 
+        }
+        .card:hover { border-color: var(--primary); box-shadow: 0 0 40px var(--primary); z-index: 500; }
+        .card:hover img { transform: scale(1.1); opacity: 1; }
+
+        /* LIGHTBOX */
+        #lightbox { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 3000; visibility: hidden; opacity: 0; display: flex; align-items: center; justify-content: center; }
+        .lb-container { width: 100%; height: 100%; overflow: hidden; display: flex; align-items: center; justify-content: center; cursor: grab; }
+        .lb-container:active { cursor: grabbing; }
+        .lb-img { max-width: 90%; max-height: 90%; object-fit: contain; box-shadow: 0 0 100px rgba(0,0,0,0.8); border-radius: 8px; transform-origin: center; transition: transform 0.1s linear; }
+
+        .lb-controls { position: absolute; top: 30px; right: 80px; display: flex; gap: 20px; align-items: center; z-index: 3001; }
+        .btn-icon-close { width: 50px; height: 50px; border-radius: 50%; background: rgba(0,0,0,0.4); border: 2px solid rgba(255,255,255,0.8); display: flex; align-items: center; justify-content: center; cursor: pointer; backdrop-filter: blur(5px); transition: all 0.3s ease; }
+        .btn-icon-close svg { width: 24px; height: 24px; fill: #fff; transition: transform 0.3s ease; }
+        .btn-icon-close:hover { background: var(--primary); border-color: var(--primary); transform: scale(1.1); }
+        .btn-icon-close:hover svg { fill: #000; transform: rotate(90deg); }
+        .btn-dl { background: transparent; border: 1px solid rgba(255,255,255,0.3); color: #fff; padding: 10px 20px; border-radius: 25px; text-transform: uppercase; font-size: 11px; cursor: pointer; letter-spacing: 1px; transition: 0.3s; backdrop-filter: blur(5px); }
+        .btn-dl:hover { background: #fff; color: #000; }
+        .image-link-display { position: absolute; bottom: 30px; background: rgba(0,0,0,0.5); padding: 5px 15px; border-radius: 20px; font-size: 10px; color: #aaa; }
+    </style>
+</head>
+<body>
+    <canvas id="stars-canvas"></canvas>
+    <div class="flash-overlay"></div>
+    <div class="hud" id="main-hud">V22 POLISHED INTERFACE<br><span style="font-size:10px; color:#666">DYNAMIC FOCUS & SHUFFLE</span></div>
+    
+    <div class="settings-trigger" id="settings-btn">
+        <svg viewBox="0 0 24 24"><path d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.07-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.74,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.07,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.43-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.47-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"/></svg>
+    </div>
+
+    <div id="settings-panel">
+        <div class="panel-header">Gallery Manager <div class="panel-close" id="panel-close-btn">×</div></div>
+        <div class="input-group">
+            <input type="text" id="url-input" placeholder="Paste Image URL">
+            <button id="add-url-btn">Add Link</button>
+        </div>
+        <div class="input-group">
+            <label for="file-upload" style="background:#333; padding:10px; border-radius:5px; text-align:center; cursor:pointer; font-size:12px;">📂 Bulk Upload Images</label>
+            <input type="file" id="file-upload" accept="image/*" multiple style="display:none">
+        </div>
+        <div class="panel-header" style="margin-top:20px;">Active Assets (<span id="asset-count">0</span>)</div>
+        <div class="gallery-grid" id="gallery-grid"></div>
+    </div>
+
+    <div id="viewport"><div id="world"></div></div>
+
+    <div id="lightbox">
+        <div class="lb-controls">
+            <button class="btn-dl" id="dl-btn">Download HD</button>
+            <div class="btn-icon-close" id="close-btn">
+                <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+            </div>
+        </div>
+        <div class="lb-container" id="lb-wrapper"><img src="" class="lb-img" id="lb-image"></div>
+        <div class="image-link-display" id="link-text"></div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js"></script>
+    <script>
+        // CONFIG
+        const CFG = { itemCount: 45, tunnelDepth: 16000, spreadX: 4000, spreadY: 2500, baseSpeed: 5, maxSpeed: 100, friction: 0.96, scrollSens: 3.5, bendFactor: 0.8, mouseLag: 0.05 };
+
+        // STATE
+        let zPos = 0, currentSpeed = 0, targetSpeed = 0, isCameraLocked = false, isLightboxOpen = false;
+        let mouse = { x: 0, y: 0 }, curve = { x: 0, y: 0 };
+        let zoomLevel = 1, panX = 0, panY = 0;
+        let isSettingsOpen = false;
+
+        // DOM
+        const world = document.getElementById('world'), viewport = document.getElementById('viewport'), starsCanvas = document.getElementById('stars-canvas');
+        const lb = document.getElementById('lightbox'), lbImg = document.getElementById('lb-image'), lbWrapper = document.getElementById('lb-wrapper'), linkText = document.getElementById('link-text');
+        
+        // SETTINGS DOM
+        const settingsBtn = document.getElementById('settings-btn'), settingsPanel = document.getElementById('settings-panel'), panelCloseBtn = document.getElementById('panel-close-btn');
+        const galleryGrid = document.getElementById('gallery-grid'), urlInput = document.getElementById('url-input'), addUrlBtn = document.getElementById('add-url-btn'), fileUpload = document.getElementById('file-upload'), assetCount = document.getElementById('asset-count');
+
+        // ASSETS
+        let imgList = [
+            'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=800&q=90',
+            'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&q=90',
+            'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=800&q=90',
+            'https://images.unsplash.com/photo-1529626455594-4ff0802cfb7e?w=800&q=90',
+            'https://images.unsplash.com/photo-1483985988355-763728e1935b?w=800&q=90',
+            'https://images.unsplash.com/photo-1502823403499-6ccfcf4fb453?w=800&q=90',
+            'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=800&q=90',
+            'https://images.unsplash.com/photo-1616091216791-a5360b5fc78a?w=800&q=90'
+        ];
+
+        // --- CORE ENGINE ---
+        let items = [];
+
+        function shuffleArray(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+            return array;
+        }
+
+        function init() { 
+            world.innerHTML = ''; items = [];
+            let pool = [];
+            if(imgList.length > 0) {
+                 while(pool.length < CFG.itemCount) { pool = pool.concat(imgList); }
+                 shuffleArray(pool);
+            }
+
+            for(let i=0; i<CFG.itemCount; i++) {
+                const url = pool[i % pool.length]; 
+                createCard(i, url); 
+            }
+        }
+
+        function createCard(index, url) {
+            const el = document.createElement('div'), img = document.createElement('img');
+            el.className = 'card';
+            const x = anime.random(-CFG.spreadX/2, CFG.spreadX/2), y = anime.random(-CFG.spreadY/2, CFG.spreadY/2);
+            
+            if(!url) return;
+
+            img.src = url; 
+            const posX = anime.random(0, 100);
+            const posY = anime.random(0, 100);
+            img.style.objectPosition = `${posX}% ${posY}%`;
+
+            el.appendChild(img);
+            
+            const startZ = -(index * (CFG.tunnelDepth / CFG.itemCount));
+            el.onclick = () => { if(!isCameraLocked && !isLightboxOpen && !isSettingsOpen) enterLightbox(el, x, y, startZ, url); };
+            world.appendChild(el);
+            items.push({ el, x, y, startZ });
+        }
+        init();
+
+        // --- MANAGER LOGIC ---
+        function renderGallery() {
+            galleryGrid.innerHTML = ''; assetCount.innerText = imgList.length;
+            imgList.forEach((url, index) => {
+                const div = document.createElement('div'); div.className = 'gallery-item';
+                div.innerHTML = `<img src="${url}"><div class="delete-overlay">×</div>`;
+                div.onclick = () => removeImage(index); galleryGrid.appendChild(div);
+            });
+        }
+        function addImage(url) { if(!url) return; imgList.push(url); renderGallery(); init(); urlInput.value = ''; }
+        function removeImage(index) { imgList.splice(index, 1); renderGallery(); init(); }
+        addUrlBtn.onclick = () => addImage(urlInput.value);
+        fileUpload.onchange = (e) => {
+            const files = e.target.files;
+            if(files && files.length > 0) { Array.from(files).forEach(file => { const reader = new FileReader(); reader.onload = (evt) => addImage(evt.target.result); reader.readAsDataURL(file); }); }
+        };
+        function toggleSettings() {
+            isSettingsOpen = !isSettingsOpen;
+            if(isSettingsOpen) { settingsPanel.classList.add('active'); renderGallery(); viewport.style.filter = "blur(10px) brightness(0.5)"; }
+            else { settingsPanel.classList.remove('active'); viewport.style.filter = "blur(0px) brightness(1)"; }
+        }
+        settingsBtn.onclick = () => toggleSettings(); panelCloseBtn.onclick = () => toggleSettings();
+
+        // PHYSICS
+        function tick() {
+            if (!isLightboxOpen) {
+                curve.x += (mouse.x - curve.x) * CFG.mouseLag; curve.y += (mouse.y - curve.y) * CFG.mouseLag;
+                if (Math.abs(targetSpeed) > 0.1) targetSpeed *= CFG.friction; else targetSpeed = 0;
+                currentSpeed = CFG.baseSpeed + targetSpeed; zPos += currentSpeed;
+            }
+            items.forEach(item => {
+                let realZ = item.startZ + zPos; const loop = CFG.tunnelDepth; let relativeZ = (realZ % loop); if (relativeZ > 500) relativeZ -= loop;
+                const depthRatio = Math.abs(relativeZ) / CFG.tunnelDepth;
+                const offsetX = curve.x * depthRatio * 3000, offsetY = curve.y * depthRatio * 1500;
+                const rotY = -curve.x * 30 * depthRatio, rotX = curve.y * 30 * depthRatio;
+                let opacity = 1;
+                if(relativeZ < -CFG.tunnelDepth + 3000) opacity = (relativeZ + CFG.tunnelDepth) / 3000; else if (relativeZ > -500) opacity = Math.abs(relativeZ) / 500;
+                if(opacity > 0.01) { item.el.style.transform = `translate3d(${item.x + offsetX}px, ${item.y + offsetY}px, ${relativeZ}px) rotateX(${rotX}deg) rotateY(${rotY}deg)`; item.el.style.opacity = opacity; item.el.style.display = 'block'; } else { item.el.style.display = 'none'; }
+            });
+            requestAnimationFrame(tick);
+        }
+        tick();
+
+        // BLUR & TRANSITIONS
+        function animateBlur(start, end, duration, delay = 0) {
+            const obj = { val: start };
+            anime({
+                targets: obj, val: end, easing: 'linear', duration: duration, delay: delay,
+                update: () => { const b = obj.val; const bri = 1 - (b/50); viewport.style.filter = `blur(${b}px) brightness(${bri})`; starsCanvas.style.filter = `blur(${b/2}px)`; }
+            });
+        }
+
+        function enterLightbox(targetEl, tX, tY, tZ_offset, url) {
+            isCameraLocked = true; 
+            // 3. Hide Settings Trigger
+            settingsBtn.style.display = 'none';
+
+            let realZ = tZ_offset + zPos, relativeZ = (realZ % CFG.tunnelDepth); if (relativeZ > 500) relativeZ -= CFG.tunnelDepth;
+            const depthRatio = Math.abs(relativeZ) / CFG.tunnelDepth; const currentOffsetX = curve.x * depthRatio * 3000, currentOffsetY = curve.y * depthRatio * 1500;
+            targetSpeed = 80; const tl = anime.timeline({ easing: 'easeInOutQuart' });
+            animateBlur(0, 25, 900, 600);
+            tl.add({ targets: world, translateX: -(tX + currentOffsetX), translateY: -(tY + currentOffsetY), translateZ: Math.abs(relativeZ) + 800, rotateZ: 720, duration: 1500 }, 0);
+            tl.add({ targets: '.flash-overlay', opacity: [0, 1, 0], duration: 800, easing: 'linear' }, '-=400');
+            tl.add({ duration: 10, complete: () => { lbImg.src = url; linkText.innerText = url; lb.style.visibility = 'visible'; anime({ targets: lb, opacity: 1, duration: 300, easing: 'linear' }); zoomLevel = 1; panX = 0; panY = 0; updateTransform(); isLightboxOpen = true; } });
+        }
+
+        function closeLightbox() {
+            if(!isLightboxOpen) return; isLightboxOpen = false; targetSpeed = 180;
+            
+            // 4. Show Settings Trigger
+            settingsBtn.style.display = 'block';
+
+            anime({ targets: lb, opacity: 0, duration: 300, easing: 'linear', complete: () => { lb.style.visibility = 'hidden'; lbImg.src = ""; } });
+            animateBlur(25, 0, 1000, 0);
+            anime({ targets: world, translateX: 0, translateY: 0, translateZ: 0, rotateZ: 0, duration: 1200, easing: 'easeOutCubic', complete: () => { isCameraLocked = false; curve.x = mouse.x; curve.y = mouse.y; } });
+        }
+
+        // INPUTS
+        window.addEventListener('mousemove', (e) => { if(!isLightboxOpen && !isSettingsOpen) { mouse.x = (e.clientX/window.innerWidth)*2-1; mouse.y = (e.clientY/window.innerHeight)*2-1; } else if (isDragging) { e.preventDefault(); panX = e.clientX - startX; panY = e.clientY - startY; updateTransform(); } });
+        let isDragging = false, startX, startY;
+        lbWrapper.addEventListener('mousedown', (e) => { if(zoomLevel > 1) { isDragging = true; startX = e.clientX - panX; startY = e.clientY - panY; lbWrapper.style.cursor = 'grabbing'; } });
+        window.addEventListener('mouseup', () => { isDragging = false; lbWrapper.style.cursor = 'grab'; });
+        lbWrapper.addEventListener('wheel', (e) => { e.preventDefault(); zoomLevel = Math.min(Math.max(1, zoomLevel + (e.deltaY * -0.001)), 5); updateTransform(); });
+        function updateTransform() { lbImg.style.transform = `scale(${zoomLevel}) translate(${panX/zoomLevel}px, ${panY/zoomLevel}px)`; }
+        document.getElementById('close-btn').onclick = closeLightbox;
+        document.getElementById('dl-btn').onclick = () => { const link = document.createElement('a'); link.href = lbImg.src; link.download = 'wallpaper.jpg'; document.body.appendChild(link); link.click(); document.body.removeChild(link); };
+        window.addEventListener('wheel', (e) => { if(!isLightboxOpen && !isCameraLocked && targetSpeed < CFG.maxSpeed) targetSpeed += (e.deltaY * 0.05 * CFG.scrollSens); });
+
+        // CELESTIAL
+        const canvas = document.getElementById('stars-canvas'), ctx = canvas.getContext('2d');
+        let stars = [], comets = [];
+        function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; stars = []; for(let i=0;i<50;i++) stars.push({x:Math.random()*canvas.width,y:Math.random()*canvas.height,z:Math.random()*2+0.5}); }
+        window.addEventListener('resize', resize); resize();
+        function spawnComet() { const angle = Math.random() * Math.PI * 2, dist = Math.random() * 100, cx = canvas.width / 2, cy = canvas.height / 2; comets.push({ x: cx + Math.cos(angle) * dist, y: cy + Math.sin(angle) * dist, vx: Math.cos(angle) * (Math.random() * 3 + 2), vy: Math.sin(angle) * (Math.random() * 3 + 2), len: Math.random() * 50 + 20, opacity: 0 }); }
+        setInterval(spawnComet, 400);
+
+        function renderStars() {
+            ctx.clearRect(0,0, canvas.width, canvas.height); const cx = canvas.width/2, cy = canvas.height/2; ctx.fillStyle = '#fff';
+            stars.forEach(s => { const dx = s.x - cx, dy = s.y - cy, angle = Math.atan2(dy, dx); const spd = (isLightboxOpen || isSettingsOpen) ? 0.2 : (currentSpeed * 0.2 * s.z) + 0.5; s.x += Math.cos(angle)*spd; s.y += Math.sin(angle)*spd; if(!isLightboxOpen && !isSettingsOpen) { s.x -= curve.x * 2; s.y -= curve.y * 2; } if(s.x<0||s.x>canvas.width||s.y<0||s.y>canvas.height) { s.x = cx+(Math.random()-0.5)*100; s.y = cy+(Math.random()-0.5)*100; } const size = Math.max(0.5, (Math.sqrt(dx*dx+dy*dy)/cx)*3); ctx.beginPath(); ctx.arc(s.x, s.y, size, 0, Math.PI*2); ctx.fill(); });
+            comets.forEach((c, index) => { c.x += c.vx; c.y += c.vy; c.vx *= 1.05; c.vy *= 1.05; if(c.vx < 10) c.opacity += 0.05; else c.opacity -= 0.02; if(c.opacity < 0 || c.x < 0 || c.x > canvas.width || c.y < 0 || c.y > canvas.height) { comets.splice(index, 1); return; } const grad = ctx.createLinearGradient(c.x, c.y, c.x - c.vx*3, c.y - c.vy*3); grad.addColorStop(0, `rgba(255,255,255,${c.opacity})`); grad.addColorStop(1, `rgba(255,255,255,0)`); ctx.beginPath(); ctx.strokeStyle = grad; ctx.lineWidth = 2; ctx.moveTo(c.x, c.y); ctx.lineTo(c.x - c.vx*3, c.y - c.vy*3); ctx.stroke(); });
+            requestAnimationFrame(renderStars);
+        }
+        renderStars();
+    </script>
+</body>
+</html>
